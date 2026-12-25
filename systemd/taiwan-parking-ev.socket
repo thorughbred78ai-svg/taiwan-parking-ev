@@ -1,0 +1,8 @@
+[Unit]
+Description=Taiwan Parking & EV Charging Platform (Rust axum) socket
+
+[Socket]
+ListenStream=127.0.0.1:8926
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣停車與電動車充電平台 / Taiwan Parking &amp; EV Charging</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1c2430;--muted:#5b6774;--accent:#0b6e4f;--accent2:#b7791f;--border:#d9dee5}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--text)}
+header{background:var(--accent);color:#fff;padding:14px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+header h1{font-size:20px;margin:0}header .sub{font-size:13px;opacity:.92}
+button,select,input{font:inherit;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#fff}
+button{cursor:pointer;background:var(--accent);color:#fff;border-color:var(--accent)}
+button.secondary{background:#fff;color:var(--text);border-color:var(--border)}
+main{display:grid;grid-template-columns:400px 1fr;gap:12px;padding:12px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:12px}
+.card h2{font-size:16px;margin:0 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.row>*{flex:0 1 auto}.grow{flex:1 1 160px}
+#map{height:calc(100vh - 150px);min-height:480px;border-radius:12px;border:1px solid var(--border)}
+@media(max-width:900px){#map{height:60vh}}
+#list{max-height:52vh;overflow:auto}
+.lot{border-top:1px solid var(--border);padding:9px 2px;cursor:pointer}
+.lot:hover{background:#f0f6f3}.lot b{font-size:15px}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;color:#fff;background:#888}
+.badge.ok{background:#1e8449}.badge.low{background:#d4850a}.badge.full{background:#c0392b}.badge.none{background:#7f8c8d}.badge.ev{background:#7d3c98}
+.muted{color:var(--muted);font-size:13px}.small{font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-top:1px solid var(--border);padding:6px;text-align:left;vertical-align:top}
+.legend span{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="t-title">台灣停車與電動車充電平台</h1>
+    <div class="sub" id="t-subtitle">停車即時空位＋充電樁 GIS 圖台・地址查鄰近・費用資訊（非官方，HHHuang，MIT）</div>
+  </div>
+  <div class="row" style="margin:0">
+    <select id="lang"><option value="zh">繁體中文</option><option value="en">English</option></select>
+    <select id="city"></select>
+    <button id="refresh" class="secondary">重新整理</button>
+  </div>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2 id="t-search-h">查詢</h2>
+      <div class="row">
+        <input id="q" class="grow" placeholder="場名／地址／行政區關鍵字">
+        <button id="search">搜尋</button>
+      </div>
+      <div class="row">
+        <input id="addr" class="grow" placeholder="地址／地標查鄰近（如 台北101）">
+        <select id="radius"><option value="500">500m</option><option value="1000" selected>1km</option><option value="2000">2km</option><option value="5000">5km</option></select>
+        <button id="nearby-addr">查鄰近</button>
+        <button id="locate" class="secondary">我的位置</button>
+      </div>
+      <div class="row small">
+        <label><input type="checkbox" id="only-available"> <span id="t-only-avail">只看有空位</span></label>
+        <label><input type="checkbox" id="only-ev"> <span id="t-only-ev">只看有充電</span></label>
+        <label><input type="checkbox" id="auto"> <span id="t-auto">每60秒自動更新</span></label>
+        <select id="basemap"><option value="osm">OpenStreetMap</option><option value="nlsc">國土測繪中心</option></select>
+      </div>
+      <div id="meta" class="muted"></div>
+      <div class="legend small" id="legend"></div>
+      <div class="row">
+        <a id="export-geojson" href="#" target="_blank">GeoJSON</a>
+        <a id="export-csv" href="#" target="_blank">CSV</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2 id="t-list-h">停車場／充電站</h2>
+      <div id="list"><div class="muted" id="t-loading">載入中…</div></div>
+    </div>
+    <div class="card">
+      <h2 id="t-fee-h">費用估算</h2>
+      <div class="muted small" id="t-fee-note">點選清單中的場站後，輸入停車時數（與充電度數／每度電價）估算；無明確每小時費率時不估算，實際以營運單位為準。</div>
+      <div class="row">
+        <input id="fee-hours" type="number" min="0" step="0.5" value="2" style="width:90px"> <span id="t-hours">小時</span>
+        <input id="fee-kwh" type="number" min="0" step="1" value="0" style="width:90px"> kWh
+        <input id="fee-rate" type="number" min="0" step="0.1" placeholder="元/度" style="width:90px">
+        <button id="fee-btn">估算</button>
+      </div>
+      <div id="fee-result" class="small"></div>
+    </div>
+    <div class="card">
+      <h2 id="t-tdx-h">TDX 金鑰（選填，不儲存）</h2>
+      <div class="muted small" id="t-tdx-note">免金鑰：臺北／新北／桃園開放資料。其餘縣市經交通部 TDX 停車＋充電 API；金鑰只保存在本頁記憶體，經本機服務換 token，不儲存、不記錄。申請：</div>
+      <div class="row"><a href="https://tdx.transportdata.tw/" target="_blank" rel="noopener">tdx.transportdata.tw</a></div>
+      <div class="row">
+        <input id="tdx-id" class="grow" placeholder="Client Id" autocomplete="off">
+        <input id="tdx-secret" class="grow" type="password" placeholder="Client Secret" autocomplete="off">
+        <button id="tdx-check" class="secondary">驗證</button>
+      </div>
+      <div id="tdx-result" class="small"></div>
+    </div>
+    <div class="card">
+      <h2 id="t-dir-h">22 縣市目錄</h2>
+      <div id="directory" class="small"></div>
+    </div>
+  </section>
+  <section><div id="map"></div></section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const I18N={
+ zh:{title:"台灣停車與電動車充電平台",subtitle:"停車即時空位＋充電樁 GIS 圖台・地址查鄰近・費用資訊（非官方，HHHuang，MIT）",
+  refresh:"重新整理",searchH:"查詢",qPh:"場名／地址／行政區關鍵字",search:"搜尋",addrPh:"地址／地標查鄰近（如 台北101）",
+  nearby:"查鄰近",locate:"我的位置",onlyAvail:"只看有空位",onlyEv:"只看有充電",auto:"每60秒自動更新",
+  listH:"停車場／充電站",loading:"載入中…",feeH:"費用估算",
+  feeNote:"點選清單中的場站後，輸入停車時數（與充電度數／每度電價）估算；無明確每小時費率時不估算，實際以營運單位為準。",
+  hours:"小時",estimate:"估算",tdxH:"TDX 金鑰（選填，不儲存）",
+  tdxNote:"免金鑰：臺北／新北／桃園開放資料。其餘縣市經交通部 TDX 停車＋充電 API；金鑰只保存在本頁記憶體，經本機服務換 token，不儲存、不記錄。申請：",
+  verify:"驗證",dirH:"22 縣市目錄",avail:"空位",noData:"無即時資料",full:"已滿",total:"總格",charging:"充電格位",
+  evAvail:"可用充電槍",fare:"費率",chargingRate:"充電費率",service:"服務時間",updated:"更新",source:"來源",
+  lots:"場",withRealtime:"有即時空位",withCharging:"有充電",distance:"距離",walk:"步行約",min:"分鐘",
+  legendOk:"有空位",legendLow:"空位少",legendFull:"已滿",legendNone:"無即時資料",legendEv:"充電站",
+  county:"縣市",access:"本平台",official:"官方連結",keyless:"免金鑰即時",tdx:"需TDX金鑰",officialSite:"官方網站",
+  selectLot:"請先點選一個場站",feeResult:"估算",parkingEst:"停車估算",chargingEst:"充電估算",totalEst:"合計估算",
+  cannotEstimate:"費率文字無明確每小時費率，不估算（請看費率原文）",nav:"導航",error:"錯誤",stale:"上游失敗，顯示舊資料"},
+ en:{title:"Taiwan Parking & EV Charging Platform",subtitle:"Realtime parking spaces + EV chargers GIS, nearby-by-address, fare info (unofficial, HHHuang, MIT)",
+  refresh:"Refresh",searchH:"Search",qPh:"Lot name / address / district keyword",search:"Search",addrPh:"Address / landmark for nearby (e.g. Taipei 101)",
+  nearby:"Nearby",locate:"My location",onlyAvail:"Only with spaces",onlyEv:"Only with charging",auto:"Auto-refresh 60s",
+  listH:"Parking lots / EV stations",loading:"Loading...",feeH:"Fee estimate",
+  feeNote:"Select a lot, then enter parking hours (and charging kWh / price per kWh). No estimate when no clear hourly rate; operator announcements prevail.",
+  hours:"hours",estimate:"Estimate",tdxH:"TDX key (optional, never stored)",
+  tdxNote:"No key needed for Taipei/New Taipei/Taoyuan open data. Other counties use MOTC TDX parking+EV APIs; keys live only in this page's memory and are exchanged via the local service, never stored or logged. Apply:",
+  verify:"Verify",dirH:"22-county directory",avail:"spaces",noData:"no realtime data",full:"full",total:"total",charging:"charging spaces",
+  evAvail:"available connectors",fare:"Fare",chargingRate:"Charging rate",service:"Service time",updated:"Updated",source:"Source",
+  lots:"lots",withRealtime:"with realtime spaces",withCharging:"with charging",distance:"distance",walk:"walk ~",min:"min",
+  legendOk:"spaces available",legendLow:"few spaces",legendFull:"full",legendNone:"no realtime data",legendEv:"EV station",
+  county:"County",access:"Here",official:"Official",keyless:"keyless realtime",tdx:"TDX key",officialSite:"official site",
+  selectLot:"Select a lot first",feeResult:"Estimate",parkingEst:"Parking est.",chargingEst:"Charging est.",totalEst:"Total est.",
+  cannotEstimate:"No clear hourly rate in fare text; no estimate (see fare text)",nav:"Directions",error:"Error",stale:"Upstream failed; showing stale data"}
+};
+let lang="zh", lots=[], selected=null, markers=null, centerMarker=null, autoTimer=null;
+const $=id=>document.getElementById(id);
+const t=()=>I18N[lang];
+function headers(){const h={};const id=$("tdx-id").value.trim(),sec=$("tdx-secret").value.trim();
+  if(id&&sec){h["X-Tdx-Client-Id"]=id;h["X-Tdx-Client-Secret"]=sec;}return h;}
+async function api(path){const r=await fetch(path,{headers:headers()});const v=await r.json();
+  if(!v.ok)throw new Error(v.error||r.status);return v;}
+const map=L.map("map").setView([25.033,121.565],13);
+const osm=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap contributors"});
+const nlsc=L.tileLayer("https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}",{attribution:"國土測繪中心 NLSC"});
+osm.addTo(map);
+$("basemap").onchange=e=>{if(e.target.value==="nlsc"){map.removeLayer(osm);nlsc.addTo(map);}else{map.removeLayer(nlsc);osm.addTo(map);}};
+map.on("click",e=>loadNearby(e.latlng.lat,e.latlng.lng));
+function badge(l){
+  if(l.kind==="ev"){
+    if(l.ev_available==null)return `<span class="badge ev">EV</span> <span class="badge none">${t().noData}</span>`;
+    return `<span class="badge ev">EV</span> <span class="badge ${l.ev_available>0?"ok":"full"}">${t().evAvail} ${l.ev_available}/${l.ev_total??"—"}</span>`;
+  }
+  let b;
+  if(l.available_car==null)b=`<span class="badge none">${t().noData}</span>`;
+  else if(l.available_car===0)b=`<span class="badge full">${t().full} 0</span>`;
+  else if(l.available_car<=5)b=`<span class="badge low">${t().avail} ${l.available_car}</span>`;
+  else b=`<span class="badge ok">${t().avail} ${l.available_car}</span>`;
+  if(l.charging_spaces>0)b+=` <span class="badge ev">${t().charging} ${l.charging_spaces}</span>`;
+  return b;
+}
+function color(l){
+  if(l.kind==="ev")return "#7d3c98";
+  if(l.available_car==null)return "#7f8c8d";
+  if(l.available_car===0)return "#c0392b";
+  if(l.available_car<=5)return "#d4850a";
+  return "#1e8449";
+}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function render(){
+  $("legend").innerHTML=
+   `<span style="background:#1e8449"></span>${t().legendOk}<span style="background:#d4850a"></span>${t().legendLow}`+
+   `<span style="background:#c0392b"></span>${t().legendFull}<span style="background:#7f8c8d"></span>${t().legendNone}`+
+   `<span style="background:#7d3c98"></span>${t().legendEv}`;
+  if(markers)map.removeLayer(markers);
+  markers=L.layerGroup();
+  lots.forEach(l=>{
+    const m=L.circleMarker([l.lat,l.lon],{radius:7,color:color(l),fillColor:color(l),fillOpacity:.75,weight:1});
+    m.bindPopup(`<b>${esc(l.name_zh)}</b><br>${badge(l)}<br>${esc(l.address_zh)}<br>`+
+      (l.fare_text?`${t().fare}: ${esc(l.fare_text)}<br>`:"")+
+      (l.charging_rate_text?`${t().chargingRate}: ${esc(l.charging_rate_text)}<br>`:"")+
+      `<a href="${l.maps_url}" target="_blank" rel="noopener">${t().nav}</a>`);
+    m.on("click",()=>{selected=l;});
+    markers.addLayer(m);
+  });
+  markers.addTo(map);
+  $("list").innerHTML=lots.length?lots.slice(0,300).map((l,i)=>
+    `<div class="lot" data-i="${i}"><b>${esc(l.name_zh)}</b> ${badge(l)}<br>`+
+    `<span class="muted">${esc(l.district_zh)} ${esc(l.address_zh)}`+
+    (l.distance_m!=null?` · ${t().distance} ${l.distance_m}m · ${t().walk} ${l.walk_minutes_est} ${t().min}`:"")+
+    (l.total_car!=null?` · ${t().total} ${l.total_car}`:"")+`</span>`+
+    (l.fare_text?`<br><span class="small">${t().fare}: ${esc(l.fare_text)}</span>`:"")+
+    (l.charging_rate_text?`<br><span class="small">${t().chargingRate}: ${esc(l.charging_rate_text)}</span>`:"")+
+    `</div>`).join(""):`<div class="muted">${t().noData}</div>`;
+  document.querySelectorAll(".lot").forEach(el=>el.onclick=()=>{
+    const l=lots[+el.dataset.i];selected=l;map.setView([l.lat,l.lon],16);
+  });
+  const city=$("city").value;
+  $("export-geojson").href=`/api/export/lots.geojson?city=${encodeURIComponent(city)}`;
+  $("export-csv").href=`/api/export/lots.csv?city=${encodeURIComponent(city)}`;
+}
+function showMeta(meta,extra=""){
+  $("meta").textContent=`${t().source}: ${lang==="zh"?meta.source_zh:meta.source_en} · ${meta.count} ${t().lots}`+
+   ` · ${t().withRealtime} ${meta.with_realtime_spaces} · ${t().withCharging} ${meta.with_charging}`+
+   (meta.upstream_updated_at?` · ${t().updated} ${meta.upstream_updated_at}`:"")+
+   (meta.stale?` · ${t().stale}: ${meta.error}`:"")+extra;
+}
+async function loadLots(){
+  const city=$("city").value;
+  const params=new URLSearchParams({city,q:$("q").value.trim(),limit:"2000"});
+  if($("only-available").checked)params.set("only_available","1");
+  if($("only-ev").checked)params.set("only_ev","1");
+  $("list").innerHTML=`<div class="muted">${t().loading}</div>`;
+  try{const v=await api(`/api/lots?${params}`);lots=v.lots;showMeta(v.meta);render();}
+  catch(e){$("meta").textContent=`${t().error}: ${e.message}`;$("list").innerHTML="";}
+}
+async function loadNearby(lat,lon){
+  const city=$("city").value;
+  const params=new URLSearchParams({city,lat,lon,radius:$("radius").value});
+  if($("only-available").checked)params.set("only_available","1");
+  if($("only-ev").checked)params.set("only_ev","1");
+  try{const v=await api(`/api/nearby?${params}`);lots=v.lots;showMeta(v.meta);
+    if(centerMarker)map.removeLayer(centerMarker);
+    centerMarker=L.marker([lat,lon]).addTo(map);map.setView([lat,lon],15);render();}
+  catch(e){$("meta").textContent=`${t().error}: ${e.message}`;}
+}
+async function loadNearbyAddress(){
+  const city=$("city").value,q=$("addr").value.trim();if(!q)return;
+  const params=new URLSearchParams({city,q,radius:$("radius").value});
+  if($("only-available").checked)params.set("only_available","1");
+  if($("only-ev").checked)params.set("only_ev","1");
+  try{const v=await api(`/api/nearby-address?${params}`);lots=v.lots;
+    showMeta(v.meta,` · ${v.geocode.label} (${v.geocode.source})`);
+    if(centerMarker)map.removeLayer(centerMarker);
+    centerMarker=L.marker([v.geocode.lat,v.geocode.lon]).addTo(map);
+    map.setView([v.geocode.lat,v.geocode.lon],15);render();}
+  catch(e){$("meta").textContent=`${t().error}: ${e.message}`;}
+}
+async function loadDirectory(){
+  const v=await api("/api/directory");
+  const accessName=a=>a==="keyless_realtime"?t().keyless:a==="tdx_key"?t().tdx:t().officialSite;
+  $("directory").innerHTML=`<table><tr><th>${t().county}</th><th>${t().access}</th><th>${t().official}</th></tr>`+
+   v.counties.map(c=>`<tr><td>${lang==="zh"?c.name_zh:c.name_en}</td>`+
+    `<td>${c.access.map(accessName).join(" / ")}</td>`+
+    `<td><a href="${c.official_url}" target="_blank" rel="noopener">${lang==="zh"?c.official_name_zh:c.official_name_en}</a></td></tr>`).join("")+"</table>";
+}
+function applyLang(){
+  const x=t();document.documentElement.lang=lang==="zh"?"zh-Hant":"en";
+  $("t-title").textContent=x.title;$("t-subtitle").textContent=x.subtitle;
+  $("refresh").textContent=x.refresh;$("t-search-h").textContent=x.searchH;
+  $("q").placeholder=x.qPh;$("search").textContent=x.search;$("addr").placeholder=x.addrPh;
+  $("nearby-addr").textContent=x.nearby;$("locate").textContent=x.locate;
+  $("t-only-avail").textContent=x.onlyAvail;$("t-only-ev").textContent=x.onlyEv;$("t-auto").textContent=x.auto;
+  $("t-list-h").textContent=x.listH;$("t-fee-h").textContent=x.feeH;$("t-fee-note").textContent=x.feeNote;
+  $("t-hours").textContent=x.hours;$("fee-btn").textContent=x.estimate;
+  $("t-tdx-h").textContent=x.tdxH;$("t-tdx-note").textContent=x.tdxNote;$("tdx-check").textContent=x.verify;
+  $("t-dir-h").textContent=x.dirH;
+  document.querySelectorAll("#city option").forEach(o=>{o.textContent=lang==="zh"?o.dataset.zh:o.dataset.en;});
+  render();loadDirectory().catch(()=>{});
+}
+async function init(){
+  const v=await api("/api/cities");
+  $("city").innerHTML=v.cities.map(c=>
+    `<option value="${c.code}" data-zh="${esc(c.name_zh)}" data-en="${esc(c.name_en)}" data-lat="${c.lat}" data-lon="${c.lon}">${esc(c.name_zh)}</option>`).join("");
+  $("city").value="TaipeiOpen";
+  await loadLots();await loadDirectory();
+}
+$("lang").onchange=e=>{lang=e.target.value;applyLang();};
+$("city").onchange=e=>{const o=e.target.selectedOptions[0];
+  map.setView([+o.dataset.lat,+o.dataset.lon],13);loadLots();};
+$("refresh").onclick=loadLots;$("search").onclick=loadLots;
+$("q").onkeydown=e=>{if(e.key==="Enter")loadLots();};
+$("nearby-addr").onclick=loadNearbyAddress;
+$("addr").onkeydown=e=>{if(e.key==="Enter")loadNearbyAddress();};
+$("only-available").onchange=loadLots;$("only-ev").onchange=loadLots;
+$("locate").onclick=()=>navigator.geolocation&&navigator.geolocation.getCurrentPosition(
+  p=>loadNearby(p.coords.latitude,p.coords.longitude),
+  e=>{$("meta").textContent=`${t().error}: ${e.message}`;});
+$("auto").onchange=e=>{clearInterval(autoTimer);
+  if(e.target.checked)autoTimer=setInterval(loadLots,60000);};
+$("fee-btn").onclick=async()=>{
+  if(!selected){$("fee-result").textContent=t().selectLot;return;}
+  const params=new URLSearchParams({city:$("city").value,id:selected.id,
+    hours:$("fee-hours").value||"0",kwh:$("fee-kwh").value||"0"});
+  if($("fee-rate").value)params.set("rate_per_kwh",$("fee-rate").value);
+  try{const v=await api(`/api/fee-estimate?${params}`);
+    $("fee-result").innerHTML=`<b>${esc(selected.name_zh)}</b><br>`+
+     (v.fare_text?`${t().fare}: ${esc(v.fare_text)}<br>`:"")+
+     (v.parking_estimate_twd!=null?`${t().parkingEst}: NT$${v.parking_estimate_twd}<br>`:t().cannotEstimate+"<br>")+
+     (v.charging_estimate_twd!=null?`${t().chargingEst}: NT$${v.charging_estimate_twd}<br>`:"")+
+     (v.total_estimate_twd!=null?`<b>${t().totalEst}: NT$${v.total_estimate_twd}</b><br>`:"")+
+     `<span class="muted">${lang==="zh"?v.note_zh:v.note_en}</span>`;
+  }catch(e){$("fee-result").textContent=`${t().error}: ${e.message}`;}
+};
+$("tdx-check").onclick=async()=>{
+  try{const r=await fetch("/api/tdx/check",{method:"POST",headers:{"Content-Type":"application/json",...headers()},
+      body:JSON.stringify({client_id:$("tdx-id").value.trim(),client_secret:$("tdx-secret").value.trim()})});
+    const v=await r.json();
+    $("tdx-result").textContent=lang==="zh"?(v.message_zh||v.error||""):(v.message_en||v.error||"");
+  }catch(e){$("tdx-result").textContent=`${t().error}: ${e.message}`;}
+};
+init().catch(e=>{$("meta").textContent=`${t().error}: ${e.message}`;});
+</script>
+</body>
+</html>
