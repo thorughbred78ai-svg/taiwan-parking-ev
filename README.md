@@ -1,3 +1,19 @@
+# Taiwan Parking & EV Charging — Find a space and a charger
+
+> **Pain point:** Drivers circle blocks hunting parking and chargers. This GIS shows live parking availability and EV charging, keyless for Taipei/New Taipei/Taoyuan.
+
+[English](#english) | [繁體中文](#zh-tw)
+
+**One-line install:** `git clone https://github.com/thorughbred78ai-svg/taiwan-parking-ev && cd taiwan-parking-ev && cargo run --release → http://127.0.0.1:8926`
+
+![screenshot](docs/screenshot.png)
+
+**Ecosystem:** [Taiwan GIS AI](https://github.com/thorughbred78ai-svg/taiwan-gis-ai) · [Gov Data MCP](https://github.com/thorughbred78ai-svg/taiwan-gov-data-mcp) · [Showcase](https://thorughbred78ai-svg.github.io/)
+
+---
+
+<a id="zh-tw"></a>
+
 # 台灣停車與電動車充電平台（taiwan-parking-ev）
 
 [繁體中文](#繁體中文) | [English](#english)
