@@ -856,7 +856,7 @@ fn dataset_meta(ds: &Dataset) -> Value {
 }
 
 async fn health() -> Json<Value> {
-    Json(json!({"ok": true, "service": "taiwan-parking-ev", "version": "1.0.0", "port": 8926}))
+    Json(json!({"ok": true, "service": "taiwan-parking-ev", "version": env!("CARGO_PKG_VERSION"), "port": 8926}))
 }
 
 async fn cities_api() -> Json<Value> {
