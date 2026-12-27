@@ -155,3 +155,8 @@ Docs: [docs/API.md](docs/API.md), [SKILL.md](SKILL.md), [mcp/README.md](mcp/READ
 | New Taipei | Keyless realtime (`NewTaipeiOpen`, 1,333 lots, ~412 with live values, no charging field) | [Transportation Dept.](https://www.traffic.ntpc.gov.tw/) |
 | Taoyuan | Keyless realtime (`TaoyuanOpen`, 252 lots) | [Parking system](https://epark.tycg.gov.tw/) |
 | Taichung, Tainan, Kaohsiung, Keelung, Hsinchu City/County, Miaoli, Changhua, Nantou, Yunlin, Chiayi County/City, Pingtung, Yilan, Hualien, Taitung, Penghu, Kinmen, Lienchiang | TDX key required (parking+EV, coverage = county uploads to TDX) | Per-county official links in `/api/directory` |
+
+## 地圖引擎 / Map engine
+
+- 繁體中文：互動地圖使用 MapLibre GL JS 4.7.1 與 OpenFreeMap 向量圖磚（OpenStreetMap 資料）；NLSC 臺灣通用電子地圖與 WMS 疊圖仍可切換。縮放、拖曳、popup 與搜尋行為維持不變；無資料或無法判讀時不標示安全。
+- English: Interactive maps use MapLibre GL JS 4.7.1 with OpenFreeMap vector tiles (OpenStreetMap data); NLSC e-Map raster and WMS overlays remain switchable. Zoom, pan, popups and search are preserved; missing or cannot-judge data is never shown as safe.
