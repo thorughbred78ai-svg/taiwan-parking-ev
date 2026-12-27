@@ -62,3 +62,25 @@ Body `{"client_id":"...","client_secret":"..."}` 或標頭；驗證 TDX 金鑰�
 ### `GET /api/export/lots.geojson?city=&q=&only_ev=1`
 ### `GET /api/export/lots.csv?city=&q=&only_available=1`
 GeoJSON / CSV 匯出（篩選參數同 `/api/lots`）。
+
+## PWA / Web Push
+
+### `GET /manifest.webmanifest`、`GET /sw.js`、`GET /offline.html`、`GET /pwa.js`、`GET /icons/*.png`
+PWA 資產（雙語名稱、原創圖示）。Service Worker 快取 app shell；`GET /api/*`
+stale-while-revalidate（帶 `X-Tdx-*` 標頭不快取）；離線無快取回 503
+`{"ok":false,"offline":true,"status":"cannot_judge"}`，不假造資料。
+
+### `GET /api/push/config`
+`{"ok":true,"enabled":false,"status":"cannot_judge","vapid_public_key":null,
+"subscriptions_count":0,"storage":"memory","sends_pushes":false,...}`
+公鑰由環境變數 `VAPID_PUBLIC_KEY` 讀取（base64url 未壓縮 P-256 公鑰，65 bytes）；
+未設定／無效時 `enabled:false`、`status:"cannot_judge"`，誠實標示未啟用。
+
+### `POST /api/push/subscribe`
+Body 為瀏覽器 `PushSubscription.toJSON()`（`endpoint` 須 https、`keys.p256dh`/`keys.auth`
+須 base64url）。儲存訂閱（預設記憶體；`PUSH_SUBSCRIPTIONS_FILE` 設定時以 600 存檔）
+但**不外送**：回 `{"ok":true,"stored":true,"delivered":false,
+"status":"stored_not_sent"|"cannot_judge",...}`，絕不假造推播成功。
+
+### `POST /api/push/unsubscribe`
+Body `{"endpoint":"..."}`；移除已儲存訂閱，回 `{"ok":true,"removed":true|false}`。

@@ -43,6 +43,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const INDEX: &str = include_str!("index.html");
+const MANIFEST: &str = include_str!("manifest.webmanifest");
+const SERVICE_WORKER: &str = include_str!("sw.js");
+const OFFLINE_PAGE: &str = include_str!("offline.html");
+const PWA_JS: &str = include_str!("pwa.js");
+const ICON_192: &[u8] = include_bytes!("icons/icon-192.png");
+const ICON_512: &[u8] = include_bytes!("icons/icon-512.png");
+const ICON_MASKABLE_512: &[u8] = include_bytes!("icons/maskable-512.png");
+const APPLE_TOUCH_ICON: &[u8] = include_bytes!("icons/apple-touch-icon.png");
 const REALTIME_TTL_SECS: u64 = 60;
 const TAIPEI_DESC_URL: &str = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.xml";
 const TAIPEI_AVAIL_URL: &str = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.xml";
@@ -175,6 +183,10 @@ struct App {
     cache: Arc<Mutex<HashMap<String, Dataset>>>,
     tokens: Arc<Mutex<HashMap<String, (String, Instant)>>>,
     geocode_cache: Arc<Mutex<HashMap<String, (Value, Instant)>>>,
+    // Web Push subscriptions keyed by endpoint. Stored only, never sent to
+    // (subscription framework); optionally persisted to
+    // PUSH_SUBSCRIPTIONS_FILE, otherwise memory-only and lost on exit.
+    push_subscriptions: Arc<Mutex<HashMap<String, Value>>>,
 }
 
 fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -856,7 +868,214 @@ fn dataset_meta(ds: &Dataset) -> Value {
 }
 
 async fn health() -> Json<Value> {
-    Json(json!({"ok": true, "service": "taiwan-parking-ev", "version": env!("CARGO_PKG_VERSION"), "port": 8926}))
+    Json(json!({"ok": true, "service": "taiwan-parking-ev", "version": env!("CARGO_PKG_VERSION"), "port": 8926,
+        "pwa": true, "push_enabled": vapid_public_key().is_some()}))
+}
+
+// ---------- PWA assets + Web Push subscription framework ----------
+// Honest states: without a valid VAPID_PUBLIC_KEY env var, push reports
+// cannot_judge / not enabled and no delivery is ever faked. Subscriptions
+// are stored (memory, or PUSH_SUBSCRIPTIONS_FILE when set) but this server
+// does not send pushes yet.
+
+fn base64url_decode(input: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some((c - b'A') as u32),
+            b'a'..=b'z' => Some((c - b'a' + 26) as u32),
+            b'0'..=b'9' => Some((c - b'0' + 52) as u32),
+            b'-' => Some(62),
+            b'_' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes: Vec<u8> = input.bytes().filter(|b| *b != b'=').collect();
+    if bytes.is_empty() || bytes.len() % 4 == 1 { return None; }
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4 + 3);
+    for chunk in bytes.chunks(4) {
+        let mut acc: u32 = 0;
+        for (i, b) in chunk.iter().enumerate() {
+            acc |= val(*b)? << (18 - 6 * i);
+        }
+        out.push((acc >> 16) as u8);
+        if chunk.len() > 2 { out.push((acc >> 8) as u8); }
+        if chunk.len() > 3 { out.push(acc as u8); }
+    }
+    Some(out)
+}
+
+/// A VAPID public key is a base64url uncompressed P-256 point (65 bytes,
+/// first byte 0x04). Anything else is treated as not configured.
+fn valid_vapid_public_key(key: &str) -> bool {
+    match base64url_decode(key.trim()) {
+        Some(raw) => raw.len() == 65 && raw[0] == 0x04,
+        None => false,
+    }
+}
+
+fn vapid_public_key() -> Option<String> {
+    std::env::var("VAPID_PUBLIC_KEY").ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| valid_vapid_public_key(v))
+}
+
+fn push_storage_mode() -> &'static str {
+    if std::env::var("PUSH_SUBSCRIPTIONS_FILE").map(|v| !v.trim().is_empty()).unwrap_or(false) {
+        "file"
+    } else {
+        "memory"
+    }
+}
+
+fn load_push_subscriptions() -> HashMap<String, Value> {
+    let mut map = HashMap::new();
+    if let Ok(path) = std::env::var("PUSH_SUBSCRIPTIONS_FILE") {
+        let path = path.trim();
+        if !path.is_empty() {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&text) {
+                    for row in rows {
+                        if let Ok(endpoint) = validate_subscription(&row) {
+                            map.insert(endpoint, row);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    map
+}
+
+fn persist_push_subscriptions(map: &HashMap<String, Value>) {
+    if let Ok(path) = std::env::var("PUSH_SUBSCRIPTIONS_FILE") {
+        let path = path.trim();
+        if path.is_empty() { return; }
+        let rows: Vec<Value> = map.values().cloned().collect();
+        let tmp = format!("{path}.tmp");
+        if std::fs::write(&tmp, Value::Array(rows).to_string()).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            }
+            let _ = std::fs::rename(&tmp, path);
+        }
+    }
+}
+
+/// Validate a PushSubscription JSON body; returns its endpoint.
+fn validate_subscription(body: &Value) -> Result<String, String> {
+    let endpoint = body.get("endpoint").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let https = endpoint.starts_with("https://") && endpoint.len() > "https://".len() + 3;
+    let loopback = endpoint.starts_with("http://127.0.0.1") || endpoint.starts_with("http://localhost");
+    if !https && !loopback {
+        return Err("endpoint must be an https URL".into());
+    }
+    let keys = body.get("keys").ok_or("keys.p256dh and keys.auth are required")?;
+    for name in ["p256dh", "auth"] {
+        let v = keys.get(name).and_then(Value::as_str).unwrap_or("").trim();
+        if v.is_empty() || base64url_decode(v).is_none() {
+            return Err(format!("keys.{name} must be non-empty base64url"));
+        }
+    }
+    Ok(endpoint)
+}
+
+async fn push_config_api(State(app): State<App>) -> Json<Value> {
+    let key = vapid_public_key();
+    let enabled = key.is_some();
+    Json(json!({
+        "ok": true,
+        "enabled": enabled,
+        "status": if enabled { "enabled" } else { "cannot_judge" },
+        "vapid_public_key": key,
+        "subscriptions_count": app.push_subscriptions.lock().unwrap().len(),
+        "storage": push_storage_mode(),
+        "sends_pushes": false,
+        "message_zh": if enabled {
+            "伺服器已設定 VAPID_PUBLIC_KEY，可訂閱；目前僅儲存訂閱，伺服器尚未外送推播"
+        } else {
+            "推播未啟用（cannot_judge）：伺服器未設定有效的 VAPID_PUBLIC_KEY，不會假造推播成功"
+        },
+        "message_en": if enabled {
+            "VAPID_PUBLIC_KEY is configured; subscriptions are stored only, the server does not send pushes yet"
+        } else {
+            "Push not enabled (cannot_judge): no valid VAPID_PUBLIC_KEY on the server; no delivery is faked"
+        },
+    }))
+}
+
+async fn push_subscribe_api(State(app): State<App>, Json(body): Json<Value>) -> Response {
+    let endpoint = match validate_subscription(&body) {
+        Ok(v) => v,
+        Err(e) => return err_response(StatusCode::BAD_REQUEST, e),
+    };
+    {
+        let mut map = app.push_subscriptions.lock().unwrap();
+        map.insert(endpoint, body);
+        persist_push_subscriptions(&map);
+    }
+    let enabled = vapid_public_key().is_some();
+    Json(json!({
+        "ok": true,
+        "stored": true,
+        "delivered": false,
+        "push_enabled": enabled,
+        "status": if enabled { "stored_not_sent" } else { "cannot_judge" },
+        "storage": push_storage_mode(),
+        "message_zh": if enabled {
+            "訂閱已儲存；目前僅為訂閱框架，伺服器尚未外送推播（未送達任何通知）"
+        } else {
+            "訂閱已儲存，但推播未啟用（cannot_judge）：伺服器未設定 VAPID_PUBLIC_KEY，不會外送或假造成功"
+        },
+        "message_en": if enabled {
+            "Subscription stored; framework only, the server does not send pushes yet (nothing delivered)"
+        } else {
+            "Subscription stored, but push is not enabled (cannot_judge): no VAPID_PUBLIC_KEY; nothing is sent or faked"
+        },
+    })).into_response()
+}
+
+async fn push_unsubscribe_api(State(app): State<App>, Json(body): Json<Value>) -> Response {
+    let endpoint = body.get("endpoint").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if endpoint.is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "endpoint is required".into());
+    }
+    let removed = {
+        let mut map = app.push_subscriptions.lock().unwrap();
+        let removed = map.remove(&endpoint).is_some();
+        if removed { persist_push_subscriptions(&map); }
+        removed
+    };
+    Json(json!({"ok": true, "removed": removed,
+        "message_zh": "已移除訂閱（若存在）", "message_en": "Subscription removed if it existed"})).into_response()
+}
+
+async fn manifest_asset() -> Response {
+    ([(header::CONTENT_TYPE, "application/manifest+json; charset=utf-8"),
+      (header::CACHE_CONTROL, "public, max-age=3600")], MANIFEST).into_response()
+}
+
+async fn service_worker_asset() -> Response {
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+      (header::CACHE_CONTROL, "no-cache"),
+      (header::HeaderName::from_static("service-worker-allowed"), "/")],
+     SERVICE_WORKER).into_response()
+}
+
+async fn offline_asset() -> Response {
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"),
+      (header::CACHE_CONTROL, "no-cache")], OFFLINE_PAGE).into_response()
+}
+
+async fn pwa_js_asset() -> Response {
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+      (header::CACHE_CONTROL, "no-cache")], PWA_JS).into_response()
+}
+
+fn png_asset(bytes: &'static [u8]) -> Response {
+    ([(header::CONTENT_TYPE, "image/png"),
+      (header::CACHE_CONTROL, "public, max-age=86400")], bytes).into_response()
 }
 
 async fn cities_api() -> Json<Value> {
@@ -1228,9 +1447,21 @@ async fn main() {
         cache: Arc::new(Mutex::new(HashMap::new())),
         tokens: Arc::new(Mutex::new(HashMap::new())),
         geocode_cache: Arc::new(Mutex::new(HashMap::new())),
+        push_subscriptions: Arc::new(Mutex::new(load_push_subscriptions())),
     };
     let app = Router::new()
         .route("/", get(|| async { Html(INDEX) }))
+        .route("/manifest.webmanifest", get(manifest_asset))
+        .route("/sw.js", get(service_worker_asset))
+        .route("/offline.html", get(offline_asset))
+        .route("/pwa.js", get(pwa_js_asset))
+        .route("/icons/icon-192.png", get(|| async { png_asset(ICON_192) }))
+        .route("/icons/icon-512.png", get(|| async { png_asset(ICON_512) }))
+        .route("/icons/maskable-512.png", get(|| async { png_asset(ICON_MASKABLE_512) }))
+        .route("/icons/apple-touch-icon.png", get(|| async { png_asset(APPLE_TOUCH_ICON) }))
+        .route("/api/push/config", get(push_config_api))
+        .route("/api/push/subscribe", post(push_subscribe_api))
+        .route("/api/push/unsubscribe", post(push_unsubscribe_api))
         .route("/api/health", get(health))
         .route("/api/cities", get(cities_api))
         .route("/api/sources", get(sources_api))
@@ -1324,6 +1555,72 @@ mod tests {
         assert_eq!(lots[0].ev_available, Some(2));
         assert_eq!(lots[0].ev_total, Some(3));
         assert!(lots[0].charging_rate_text.contains("J1772"));
+    }
+
+    #[test]
+    fn pwa_manifest_bilingual_icons() {
+        let v: Value = serde_json::from_str(MANIFEST).unwrap();
+        assert!(v["name"].as_str().unwrap().contains("Taiwan Parking"));
+        assert!(v["name"].as_str().unwrap().contains("台灣停車"));
+        assert_eq!(v["display"], "standalone");
+        assert_eq!(v["start_url"], "/");
+        let icons = v["icons"].as_array().unwrap();
+        assert!(icons.iter().any(|i| i["sizes"] == "192x192"));
+        assert!(icons.iter().any(|i| i["sizes"] == "512x512" && i["purpose"] == "maskable"));
+        // PNG magic bytes for the embedded icons.
+        for bytes in [ICON_192, ICON_512, ICON_MASKABLE_512, APPLE_TOUCH_ICON] {
+            assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        }
+    }
+
+    #[test]
+    fn pwa_service_worker_and_offline() {
+        assert!(SERVICE_WORKER.contains("staleWhileRevalidate"));
+        assert!(SERVICE_WORKER.contains("/offline.html"));
+        assert!(SERVICE_WORKER.contains("cannot_judge"));
+        assert!(SERVICE_WORKER.contains("addEventListener(\"push\""));
+        assert!(SERVICE_WORKER.contains("notificationclick"));
+        // TDX-key requests must never be cached.
+        assert!(SERVICE_WORKER.contains("X-Tdx-Client-Id"));
+        assert!(OFFLINE_PAGE.contains("目前離線"));
+        assert!(OFFLINE_PAGE.contains("You are offline"));
+        assert!(PWA_JS.contains("beforeinstallprompt"));
+        assert!(PWA_JS.contains("cannot_judge"));
+    }
+
+    #[test]
+    fn vapid_key_validation_honest() {
+        assert!(!valid_vapid_public_key(""));
+        assert!(!valid_vapid_public_key("not-a-key"));
+        assert!(!valid_vapid_public_key("AAAA")); // decodes, but not a P-256 point
+        // 65-byte uncompressed point 0x04 || 64 bytes, base64url-encoded.
+        let mut raw = vec![0x04u8];
+        raw.extend_from_slice(&[7u8; 64]);
+        let encoded = {
+            const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+            let mut out = String::new();
+            for chunk in raw.chunks(3) {
+                let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+                out.push(ALPHABET[(b[0] >> 2) as usize] as char);
+                out.push(ALPHABET[(((b[0] & 3) << 4) | (b[1] >> 4)) as usize] as char);
+                if chunk.len() > 1 { out.push(ALPHABET[(((b[1] & 15) << 2) | (b[2] >> 6)) as usize] as char); }
+                if chunk.len() > 2 { out.push(ALPHABET[(b[2] & 63) as usize] as char); }
+            }
+            out
+        };
+        assert!(valid_vapid_public_key(&encoded));
+    }
+
+    #[test]
+    fn push_subscription_validation() {
+        let good = json!({"endpoint": "https://push.example.com/sub/abc",
+            "keys": {"p256dh": "BExampleKey_123", "auth": "authSecret_456"}});
+        assert_eq!(validate_subscription(&good).unwrap(), "https://push.example.com/sub/abc");
+        assert!(validate_subscription(&json!({"endpoint": "http://evil.example/x",
+            "keys": {"p256dh": "AAAA", "auth": "BBBB"}})).is_err());
+        assert!(validate_subscription(&json!({"endpoint": "https://push.example.com/x"})).is_err());
+        assert!(validate_subscription(&json!({"endpoint": "https://push.example.com/x",
+            "keys": {"p256dh": "", "auth": "BBBB"}})).is_err());
     }
 
     #[test]

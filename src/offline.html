@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b6e4f">
+<title id="doc-title">離線 / Offline</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:#f6f7f9;color:#1c2430;
+ display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+.card{background:#fff;border:1px solid #d9dee5;border-radius:14px;padding:26px;max-width:520px;text-align:center}
+img{width:96px;height:96px}
+h1{font-size:22px;margin:14px 0 8px}
+p{color:#5b6774;line-height:1.6}
+button{font:inherit;padding:9px 18px;border:0;border-radius:8px;background:#0b6e4f;color:#fff;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="card">
+  <img src="/icons/icon-192.png" alt="">
+  <h1 id="h"></h1>
+  <p id="p"></p>
+  <p id="note"></p>
+  <button id="retry" type="button"></button>
+</div>
+<script>
+(function () {
+  "use strict";
+  var stored = null;
+  try { stored = localStorage.getItem("taiwan-parking-ev-lang"); } catch (e) {}
+  var en = stored === "en" || (!stored && !/^zh/i.test(navigator.language || ""));
+  var text = en ? {
+    title: "Offline — Taiwan Parking & EV Charging",
+    h: "You are offline",
+    p: "This page is not in the offline cache. Realtime parking and charging data cannot be judged while offline; cached pages and the last API responses may still be available from the home screen.",
+    note: "No data is fabricated offline: missing realtime data never means spaces are available or full.",
+    retry: "Retry"
+  } : {
+    title: "離線 — 台灣停車與電動車充電平台",
+    h: "目前離線",
+    p: "此頁面不在離線快取中。離線時即時空位與充電狀態無法判讀；已快取的首頁與最近一次 API 回應仍可能可用。",
+    note: "離線不假造資料：無即時資料不等於有空位，也不等於已滿。",
+    retry: "重新載入"
+  };
+  document.documentElement.lang = en ? "en" : "zh-Hant";
+  document.title = text.title;
+  document.getElementById("h").textContent = text.h;
+  document.getElementById("p").textContent = text.p;
+  document.getElementById("note").textContent = text.note;
+  var btn = document.getElementById("retry");
+  btn.textContent = text.retry;
+  btn.addEventListener("click", function () { location.reload(); });
+  window.addEventListener("online", function () { location.reload(); });
+})();
+</script>
+</body>
+</html>

@@ -52,6 +52,7 @@ Rust axum 單一服務（綁 `127.0.0.1:8926`、前端內嵌、mimalloc、system
 - **費用資訊與估算**：各場費率、充電費率、服務時間原文；費用估算器以費率文字中明確的每小時費率×時數（可加充電度數×自填每度電價），無明確時費率時不估算並如實說明。
 - **22 縣市目錄**：逐一標示免金鑰即時／需 TDX 金鑰／官方網站與官方連結；TDX 涵蓋以各縣市上傳場站為準，未上傳者不在內，不假造。
 - **雙語介面**：繁體中文／English。
+- **PWA 離線＋推播框架**：`manifest.webmanifest`（雙語名稱、原創 P＋閃電圖示）可安裝為 App；Service Worker 快取 app shell，`GET /api/*` 採 stale-while-revalidate（帶 TDX 金鑰標頭的請求不快取），離線顯示橫幅提示與 `/offline.html`，即時狀態無法判讀、不假造。Web Push 訂閱框架：伺服器環境變數 `VAPID_PUBLIC_KEY`（base64url 未壓縮 P-256 公鑰）未設定或無效時，介面與 API 誠實標示 `cannot_judge`／未啟用，絕不假造推播成功；訂閱經 `POST /api/push/subscribe` 儲存（預設記憶體，設 `PUSH_SUBSCRIPTIONS_FILE=/path/file.json` 則以 600 權限存檔、勿入 repo），但**伺服器尚未外送推播**（`delivered:false`）。
 
 ## 限制
 
@@ -61,6 +62,7 @@ Rust axum 單一服務（綁 `127.0.0.1:8926`、前端內嵌、mimalloc、system
 - 門牌地址定位受 OpenStreetMap 資料完整度限制；查無時請用地標、場名或地圖點選。
 - 費率由各場站營運單位決定，可能調整；估算不含月租、優惠、累進／上限、充電尖離峰與停車＋充電合併計費差異。
 - 本平台為本機服務（127.0.0.1），未含帳號與雲端同步；不提供預約、付款或會員登入功能。
+- PWA 離線資料為快取的舊資料，可能已過時；推播目前僅訂閱儲存框架，未設定 `VAPID_PUBLIC_KEY` 時未啟用，設定後亦尚未外送通知。Service Worker 需安全內容（`127.0.0.1`／`localhost`／HTTPS）。
 
 ## Telegram Bot 範例
 
@@ -122,6 +124,7 @@ Undocumented operator/app private APIs are **not** integrated; only official ope
 - **Fares and estimator**: original fare, charging-rate and service-hour text; estimator multiplies an explicit hourly rate by hours (plus optional kWh x your price per kWh), and declines to estimate when no clear hourly rate exists.
 - **22-county directory**: keyless realtime / TDX key / official site per county with official links; TDX coverage is limited to uploaded lots/stations and is never fabricated.
 - **Bilingual UI**: Traditional Chinese / English.
+- **PWA offline + push framework**: installable via `manifest.webmanifest` (bilingual names, original P + bolt icons); the service worker caches the app shell and serves `GET /api/*` stale-while-revalidate (requests carrying TDX key headers are never cached), with an offline banner and `/offline.html`; realtime status cannot be judged offline and is never fabricated. Web Push subscription framework: without a valid `VAPID_PUBLIC_KEY` env var (base64url uncompressed P-256 public key) the UI and API honestly report `cannot_judge` / not enabled and never fake delivery; subscriptions are stored via `POST /api/push/subscribe` (memory by default, or mode-600 file via `PUSH_SUBSCRIPTIONS_FILE=/path/file.json`, never commit it), but **the server does not send pushes yet** (`delivered:false`).
 
 ## Limitations
 
@@ -131,6 +134,7 @@ Undocumented operator/app private APIs are **not** integrated; only official ope
 - House-number geocoding is limited by OpenStreetMap completeness; use landmarks, lot names or map clicks when not found.
 - Fares are set by operators and may change; estimates exclude monthly passes, discounts, progressive/capped pricing, peak/off-peak charging and combined parking+charging billing differences.
 - Local service only (127.0.0.1), no accounts or cloud sync; no reservation, payment or membership login.
+- PWA offline data is cached and may be stale; push is a subscription-storage framework only — not enabled without `VAPID_PUBLIC_KEY`, and no notifications are sent yet even when configured. Service workers need a secure context (`127.0.0.1`/`localhost`/HTTPS).
 
 ## Telegram bot example
 

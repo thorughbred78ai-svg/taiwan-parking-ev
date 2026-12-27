@@ -2,4 +2,6 @@
 *.env
 .env
 telegram/subscriptions.json
+push-subscriptions.json
+push-subscriptions.json.tmp
 __pycache__/

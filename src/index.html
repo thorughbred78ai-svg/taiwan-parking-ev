@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b6e4f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="停車充電 Parking EV">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <title>台灣停車與電動車充電平台 / Taiwan Parking &amp; EV Charging</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
@@ -30,6 +38,8 @@ main{display:grid;grid-template-columns:400px 1fr;gap:12px;padding:12px}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-top:1px solid var(--border);padding:6px;text-align:left;vertical-align:top}
 .legend span{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
 a{color:var(--accent)}
+#offline-banner{background:#b7791f;color:#fff;padding:10px 18px;font-size:14px}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -44,6 +54,7 @@ a{color:var(--accent)}
     <button id="refresh" class="secondary">重新整理</button>
   </div>
 </header>
+<div id="offline-banner" role="status" hidden></div>
 <main>
   <section>
     <div class="card">
@@ -96,6 +107,19 @@ a{color:var(--accent)}
         <button id="tdx-check" class="secondary">驗證</button>
       </div>
       <div id="tdx-result" class="small"></div>
+    </div>
+    <div class="card">
+      <h2 id="t-pwa-h">離線與推播（PWA）</h2>
+      <div class="muted small" id="t-pwa-note">可安裝為 App；離線時顯示已快取畫面與最近一次 API 資料，即時狀態無法判讀、不假造。推播需伺服器設定 VAPID_PUBLIC_KEY 才啟用。</div>
+      <div class="row">
+        <button id="install-btn" hidden>安裝 App</button>
+        <span id="install-status" class="small muted"></span>
+      </div>
+      <div class="row">
+        <button id="push-btn" class="secondary">訂閱推播</button>
+        <button id="push-unsub-btn" class="secondary">取消推播訂閱</button>
+      </div>
+      <div id="push-status" class="small muted" role="status"></div>
     </div>
     <div class="card">
       <h2 id="t-dir-h">22 縣市目錄</h2>
@@ -828,7 +852,7 @@ const I18N={
   legendOk:"有空位",legendLow:"空位少",legendFull:"已滿",legendNone:"無即時資料",legendEv:"充電站",
   county:"縣市",access:"本平台",official:"官方連結",keyless:"免金鑰即時",tdx:"需TDX金鑰",officialSite:"官方網站",
   selectLot:"請先點選一個場站",feeResult:"估算",parkingEst:"停車估算",chargingEst:"充電估算",totalEst:"合計估算",
-  cannotEstimate:"費率文字無明確每小時費率，不估算（請看費率原文）",nav:"導航",error:"錯誤",stale:"上游失敗，顯示舊資料"},
+  cannotEstimate:"費率文字無明確每小時費率，不估算（請看費率原文）",nav:"導航",error:"錯誤",stale:"上游失敗，顯示舊資料",nlsc:"國土測繪中心",ratePh:"元/度",docTitle:"台灣停車與電動車充電平台"},
  en:{title:"Taiwan Parking & EV Charging Platform",subtitle:"Realtime parking spaces + EV chargers GIS, nearby-by-address, fare info (unofficial, HHHuang, MIT)",
   refresh:"Refresh",searchH:"Search",qPh:"Lot name / address / district keyword",search:"Search",addrPh:"Address / landmark for nearby (e.g. Taipei 101)",
   nearby:"Nearby",locate:"My location",onlyAvail:"Only with spaces",onlyEv:"Only with charging",auto:"Auto-refresh 60s",
@@ -842,9 +866,10 @@ const I18N={
   legendOk:"spaces available",legendLow:"few spaces",legendFull:"full",legendNone:"no realtime data",legendEv:"EV station",
   county:"County",access:"Here",official:"Official",keyless:"keyless realtime",tdx:"TDX key",officialSite:"official site",
   selectLot:"Select a lot first",feeResult:"Estimate",parkingEst:"Parking est.",chargingEst:"Charging est.",totalEst:"Total est.",
-  cannotEstimate:"No clear hourly rate in fare text; no estimate (see fare text)",nav:"Directions",error:"Error",stale:"Upstream failed; showing stale data"}
+  cannotEstimate:"No clear hourly rate in fare text; no estimate (see fare text)",nav:"Directions",error:"Error",stale:"Upstream failed; showing stale data",nlsc:"NLSC (Taiwan)",ratePh:"NT$/kWh",docTitle:"Taiwan Parking & EV Charging Platform"}
 };
 let lang="zh", lots=[], selected=null, markers=null, centerMarker=null, autoTimer=null;
+try{const storedLang=localStorage.getItem("taiwan-parking-ev-lang");if(storedLang==="en"||storedLang==="zh")lang=storedLang;}catch(e){}
 const $=id=>document.getElementById(id);
 const t=()=>I18N[lang];
 function headers(){const h={};const id=$("tdx-id").value.trim(),sec=$("tdx-secret").value.trim();
@@ -853,7 +878,7 @@ async function api(path){const r=await fetch(path,{headers:headers()});const v=a
   if(!v.ok)throw new Error(v.error||r.status);return v;}
 const map=L.map("map").setView([25.033,121.565],13);
 const osm=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap contributors"});
-const nlsc=L.tileLayer("https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}",{attribution:"國土測繪中心 NLSC"});
+const nlsc=L.tileLayer("https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}",{attribution:"NLSC Taiwan"});
 osm.addTo(map);
 $("basemap").onchange=e=>{if(e.target.value==="nlsc"){map.removeLayer(osm);nlsc.addTo(map);}else{map.removeLayer(nlsc);osm.addTo(map);}};
 map.on("click",e=>loadNearby(e.latlng.lat,e.latlng.lng));
@@ -966,6 +991,10 @@ function applyLang(){
   $("t-hours").textContent=x.hours;$("fee-btn").textContent=x.estimate;
   $("t-tdx-h").textContent=x.tdxH;$("t-tdx-note").textContent=x.tdxNote;$("tdx-check").textContent=x.verify;
   $("t-dir-h").textContent=x.dirH;
+  document.title=x.docTitle;
+  $("fee-rate").placeholder=x.ratePh;
+  const nlscOpt=document.querySelector('#basemap option[value="nlsc"]');if(nlscOpt)nlscOpt.textContent=x.nlsc;
+  const zhOpt=document.querySelector('#lang option[value="zh"]');if(zhOpt)zhOpt.textContent=lang==="zh"?"繁體中文":"Traditional Chinese";
   document.querySelectorAll("#city option").forEach(o=>{o.textContent=lang==="zh"?o.dataset.zh:o.dataset.en;});
   render();loadDirectory().catch(()=>{});
 }
@@ -976,7 +1005,8 @@ async function init(){
   $("city").value="TaipeiOpen";
   await loadLots();await loadDirectory();
 }
-$("lang").onchange=e=>{lang=e.target.value;applyLang();};
+$("lang").value=lang;
+$("lang").onchange=e=>{lang=e.target.value;try{localStorage.setItem("taiwan-parking-ev-lang",lang);}catch(err){}applyLang();};
 $("city").onchange=e=>{const o=e.target.selectedOptions[0];
   map.setView([+o.dataset.lat,+o.dataset.lon],13);loadLots();};
 $("refresh").onclick=loadLots;$("search").onclick=loadLots;
@@ -1010,7 +1040,8 @@ $("tdx-check").onclick=async()=>{
     $("tdx-result").textContent=lang==="zh"?(v.message_zh||v.error||""):(v.message_en||v.error||"");
   }catch(e){$("tdx-result").textContent=`${t().error}: ${e.message}`;}
 };
-init().catch(e=>{$("meta").textContent=`${t().error}: ${e.message}`;});
+init().then(()=>{if(lang!=="zh")applyLang();}).catch(e=>{$("meta").textContent=`${t().error}: ${e.message}`;});
 </script>
+<script src="/pwa.js"></script>
 </body>
 </html>

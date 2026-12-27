@@ -33,5 +33,6 @@ cargo run --release   # http://127.0.0.1:8926
 - `GET /api/nearby-address?city=&q=台北101&radius=1000` 地址查鄰近
 - `GET /api/fee-estimate?city=&id=&hours=2&kwh=20&rate_per_kwh=8` 費用估算
 - `GET /api/export/lots.geojson`、`GET /api/export/lots.csv`
+- PWA：`/manifest.webmanifest`、`/sw.js`（app shell 快取＋API stale-while-revalidate）、`/offline.html`；推播框架 `GET /api/push/config`、`POST /api/push/subscribe|unsubscribe`（`VAPID_PUBLIC_KEY` 未設定標 `cannot_judge` 未啟用；訂閱只儲存不外送）
 
 完整文件見 docs/API.md；MCP 整合說明見 mcp/README.md。
