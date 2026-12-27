@@ -1216,7 +1216,7 @@ async fn make_listener(addr: &str) -> std::io::Result<tokio::net::TcpListener> {
         std_listener.set_nonblocking(true)?;
         tokio::net::TcpListener::from_std(std_listener)
     } else {
-        tokio::net::TcpListener::bind(addr).await
+        tokio::net::TcpListener::bind(&addr).await
     }
 }
 
@@ -1248,11 +1248,14 @@ async fn main() {
         .route("/api/export/lots.csv", get(export_csv))
         .layer(axum::middleware::from_fn(track_activity))
         .with_state(app_state);
-    let addr = format!("127.0.0.1:{port}");
-    let listener = make_listener(&addr).await.expect("bind listener");
+    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| format!("127.0.0.1:{port}"));
+    let listener = match make_listener(&addr).await {
+        Ok(v) => v,
+        Err(e) => { eprintln!("error: cannot bind {addr}: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)"); std::process::exit(1); }
+    };
     println!("taiwan-parking-ev listening on http://{addr}");
     spawn_idle_exit();
-    axum::serve(listener, app).await.expect("serve");
+    if let Err(e) = axum::serve(listener, app).await { eprintln!("error: server failed: {e}"); std::process::exit(1); }
 }
 
 #[cfg(test)]
