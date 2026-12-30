@@ -26,8 +26,7 @@
 // 無即時資料（-9/缺值）一律顯示「無資料」，不當成 0 位或已滿。
 
 #[cfg(feature = "mimalloc")]
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+service_core::define_global_allocator!();
 
 use axum::{
     extract::{Query, State},
@@ -501,14 +500,7 @@ fn tdx_credentials(headers: &HeaderMap) -> (String, String) {
 }
 
 fn url_encode(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
+    tw_data_utils::url_encode(s)
 }
 
 async fn tdx_token(app: &App, id: &str, secret: &str) -> Result<String, String> {
@@ -1373,9 +1365,7 @@ async fn export_geojson(State(app): State<App>, headers: HeaderMap, Query(q): Qu
 }
 
 fn csv_escape(s: &str) -> String {
-    if s.contains(',') || s.contains('"') || s.contains('\n') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else { s.to_string() }
+    tw_data_utils::csv_escape(s)
 }
 
 async fn export_csv(State(app): State<App>, headers: HeaderMap, Query(q): Query<CityQuery>) -> Response {
@@ -1403,45 +1393,9 @@ async fn export_csv(State(app): State<App>, headers: HeaderMap, Query(q): Query<
 }
 
 // ---------- idle exit + socket activation ----------
-static LAST_ACTIVITY: Mutex<Option<Instant>> = Mutex::new(None);
-
-async fn track_activity(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
-    *LAST_ACTIVITY.lock().unwrap() = Some(Instant::now());
-    next.run(req).await
-}
-
-fn spawn_idle_exit() {
-    let timeout: u64 = std::env::var("IDLE_TIMEOUT_SECS").ok()
-        .and_then(|v| v.parse().ok()).unwrap_or(600);
-    if timeout == 0 { return; }
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(30)).await;
-            let last = LAST_ACTIVITY.lock().unwrap().unwrap_or_else(Instant::now);
-            if last.elapsed() > Duration::from_secs(timeout) {
-                println!("idle timeout ({timeout}s) reached, exiting");
-                std::process::exit(0);
-            }
-        }
-    });
-}
-
-async fn make_listener(addr: &str) -> std::io::Result<tokio::net::TcpListener> {
-    let listen_fds: i32 = std::env::var("LISTEN_FDS").ok()
-        .and_then(|v| v.parse().ok()).unwrap_or(0);
-    if listen_fds >= 1 {
-        use std::os::unix::io::FromRawFd;
-        let std_listener = unsafe { std::net::TcpListener::from_raw_fd(3) };
-        std_listener.set_nonblocking(true)?;
-        tokio::net::TcpListener::from_std(std_listener)
-    } else {
-        tokio::net::TcpListener::bind(&addr).await
-    }
-}
 
 #[tokio::main]
 async fn main() {
-    *LAST_ACTIVITY.lock().unwrap() = Some(Instant::now());
     let port: u16 = std::env::var("PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(8926);
     let app_state = App {
         cache: Arc::new(Mutex::new(HashMap::new())),
@@ -1477,16 +1431,19 @@ async fn main() {
         .route("/api/tdx/check", post(tdx_check_api))
         .route("/api/export/lots.geojson", get(export_geojson))
         .route("/api/export/lots.csv", get(export_csv))
-        .layer(axum::middleware::from_fn(track_activity))
         .with_state(app_state);
-    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| format!("127.0.0.1:{port}"));
-    let listener = match make_listener(&addr).await {
+    let addr = service_core::resolve_bind(std::env::var("BIND_ADDR").ok().as_deref(), None, port);
+    let listener = match service_core::runtime::make_listener(&addr).await {
         Ok(v) => v,
         Err(e) => { eprintln!("error: cannot bind {addr}: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)"); std::process::exit(1); }
     };
     println!("taiwan-parking-ev listening on http://{addr}");
-    spawn_idle_exit();
-    if let Err(e) = axum::serve(listener, app).await { eprintln!("error: server failed: {e}"); std::process::exit(1); }
+    let activity = std::sync::Arc::new(service_core::Activity::new());
+    let idle_secs = service_core::idle_secs_from_env();
+    let app = service_core::runtime::with_activity_tracking(app, activity.clone());
+    if let Err(e) = axum::serve(listener, app)
+        .with_graceful_shutdown(service_core::runtime::shutdown_signal(activity, idle_secs))
+        .await { eprintln!("error: server failed: {e }"); std::process::exit(1); }
 }
 
 #[cfg(test)]
