@@ -38,7 +38,7 @@ Rust axum 單一服務（綁 `127.0.0.1:8926`、前端內嵌、mimalloc、system
 |---|---|---|---|---|
 | 臺北市停車場資訊（停管處） | `tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.xml`＋`TCMSV_allavailable.xml` | 免 | 200：靜態 1,791 場、即時 1,174 場（101 場 `availablecar=-9` 無資料）、688 場有充電格位；XML 版更新時間為當日。**同名 JSON 版實測停滯於 2026-10-19，故用 XML 版**；XML 無充電槍即時狀態，充電可用數標示無資料、不假造 | `city=TaipeiOpen`（預設） |
 | 新北市路外公共停車場資訊＋公有路外停車場即時賸餘車位數 | `data.ntpc.gov.tw/api/datasets/B1464EF0-.../json`＋`E09B35A5-.../json`（分頁） | 免 | 200：各 1,333 筆，其中即時 921 筆為 `-9` 無資料（僅約 412 場有即時空位，如實標示）；座標 TWD97 轉 WGS84；**無充電欄位**，充電格位標示無資料 | `city=NewTaipeiOpen` |
-| 桃園市路外停車資訊 | `opendata.tycg.gov.tw/api/dataset/f4cc0b12-.../resource/0daad6e6-.../download`（XML） | 免 | 200：252 場，含總格／即時剩位／`chargingSpaces`（實測當日全為 0，如實顯示）／`payGuide` 費率與座標（`wgsX`=緯度、`wgsY`=經度） | `city=TaoyuanOpen` |
+| 桃園路外停車資訊 | `opendata.tycg.gov.tw/api/dataset/f4cc0b12-.../resource/0daad6e6-.../download`（XML） | 免 | 200：252 場，含總格／即時剩位／`chargingSpaces`（實測當日全為 0，如實顯示）／`payGuide` 費率與座標（`wgsX`=緯度、`wgsY`=經度） | `city=TaoyuanOpen` |
 | 交通部 TDX 停車資訊 v1＋綠色運輸充電樁 v1 | `tdx.transportdata.tw/api/basic/v1/Parking/OffStreet/...`、`.../v1/EV/...` | 使用者自填 Client Id/Secret；訪客配額極低 | 2026-12-26 訪客模式實測可回 CarPark／ParkingAvailability／EV Station／ConnectorLiveStatus 樣本列，隨後 HTTP 429 配額用盡，本平台如實顯示不假造；金鑰路徑涵蓋 22 縣市（涵蓋以各縣市上傳 TDX 之場站為準） | `city=Taipei`…`LienchiangCounty` |
 | OpenStreetMap Nominatim | `nominatim.openstreetmap.org` | 免 | 地標／場名可定位（如台北101）；門牌地址常查無結果 | `GET /api/geocode`、`GET /api/nearby-address` |
 
@@ -85,7 +85,7 @@ PORT=8926 IDLE_TIMEOUT_SECS=0 ./target/release/taiwan-parking-ev
 |---|---|---|
 | 臺北市 | 免金鑰即時（`TaipeiOpen`，靜態 1,791／即時 1,174 場，688 場有充電格位） | [停管處](https://pma.gov.taipei/) |
 | 新北市 | 免金鑰即時（`NewTaipeiOpen`，1,333 場，410 場有即時值，無充電欄位） | [交通局](https://www.traffic.ntpc.gov.tw/) |
-| 桃園市 | 免金鑰即時（`TaoyuanOpen`，252 場） | [停車資訊系統](https://epark.tycg.gov.tw/) |
+| 桃園 | 免金鑰即時（`TaoyuanOpen`，252 場） | [停車資訊系統](https://epark.tycg.gov.tw/) |
 | 臺中市、臺南市、高雄市、基隆市、新竹市、新竹縣、苗栗縣、彰化縣、南投縣、雲林縣、嘉義縣、嘉義市、屏東縣、宜蘭縣、花蓮縣、臺東縣、澎湖縣、金門縣、連江縣 | 需 TDX 金鑰（停車＋充電，涵蓋以各縣市上傳 TDX 為準） | 見 `/api/directory` 逐縣市官方連結 |
 
 ---
