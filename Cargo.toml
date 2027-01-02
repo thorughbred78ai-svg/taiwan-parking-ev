@@ -3,7 +3,7 @@ name = "taiwan-parking-ev"
 version = "1.2.0"
 edition = "2021"
 description = "台灣停車與電動車充電平台 / Taiwan parking & EV charging platform: GIS lots, realtime spaces, EV chargers, fares and nearby-by-address from Taipei/New Taipei/Taoyuan open data (no key) and MOTC TDX parking+EV for 22 counties (user-supplied key), plus a 22-county directory"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 
 [features]
 default = ["mimalloc"]

@@ -20,7 +20,7 @@
 
 ## 繁體中文
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-parking-ev)](https://github.com/thorughbred78ai-svg/taiwan-parking-ev/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Open Data](https://img.shields.io/badge/Taiwan-Open%20Data-1e8449)](https://github.com/thorughbred78ai-svg/taiwan-parking-ev)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-parking-ev)](https://github.com/thorughbred78ai-svg/taiwan-parking-ev/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Open Data](https://img.shields.io/badge/Taiwan-Open%20Data-1e8449)](https://github.com/thorughbred78ai-svg/taiwan-parking-ev)
 
 ![主畫面截圖 Screenshot](docs/screenshot.png)
 
@@ -92,13 +92,13 @@ PORT=8926 IDLE_TIMEOUT_SECS=0 ./target/release/taiwan-parking-ev
 
 ## English
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-parking-ev)](https://github.com/thorughbred78ai-svg/taiwan-parking-ev/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Open Data](https://img.shields.io/badge/Taiwan-Open%20Data-1e8449)](https://github.com/thorughbred78ai-svg/taiwan-parking-ev)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-parking-ev)](https://github.com/thorughbred78ai-svg/taiwan-parking-ev/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Open Data](https://img.shields.io/badge/Taiwan-Open%20Data-1e8449)](https://github.com/thorughbred78ai-svg/taiwan-parking-ev)
 
 ![Screenshot](docs/screenshot.png)
 
 **Quick start:** `git clone https://github.com/thorughbred78ai-svg/taiwan-parking-ev.git && cd taiwan-parking-ev && cargo run --release`, then open <http://127.0.0.1:8926>. Prebuilt binary (Linux x86_64) in [Releases](https://github.com/thorughbred78ai-svg/taiwan-parking-ev/releases).
 
-Creator: HHHuang. License: MIT (see LICENSE). No header logo, no built-in keys, no personal data.
+Creator: HHHuang. License: MIT OR Apache-2.0 (see LICENSE). No header logo, no built-in keys, no personal data.
 
 > **Unofficial.** Realtime spaces and connector status follow operator data and on-site conditions; "no realtime data" does not mean full. Fee estimates only parse an explicit hourly rate from fare text and exclude monthly passes, discounts, progressive/capped pricing and charging price differences. Program/AI output requires professional judgment and must not be the sole basis for administrative action.
 
